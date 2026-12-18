@@ -758,7 +758,11 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
         } else if supportRGB {
             cmd = getCCTLightCommand(brightness: brr, correlatedColorTemperature: cct)
         } else {
-            cmd = getCCTOnlyLightCommand(brightness: brr, correlatedColorTemperature: cct)
+            let frames = getCCTOnlyLightCommand(brightness: brr, correlatedColorTemperature: cct)
+            lightMode = .CCTMode
+            guard let characteristic = deviceCtlCharacteristic else { return }
+            write(frames: frames, to: characteristic)
+            return
         }
         lightMode = .CCTMode
         guard let characteristic = deviceCtlCharacteristic else { return }
@@ -1114,7 +1118,10 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
     }
 
     // Not sure what is is L stand for.
-    private func getCCTOnlyLightCommand(brightness brr: CGFloat, correlatedColorTemperature cct: CGFloat) -> Data {
+    // Returns one frame per command. Bi-color lights (e.g. SRP16, issue #125) only parse the
+    // first frame of a BLE write, so the brightness (0x82) and CCT (0x83) frames must be
+    // written separately rather than concatenated.
+    private func getCCTOnlyLightCommand(brightness brr: CGFloat, correlatedColorTemperature cct: CGFloat) -> [Data] {
         // cct range from 0x20(32) - 0x38(56) 32 stands for 3200K 65 stands for 5600K
         let cctrange = CCTRange()
         let newCctValue: Int = Int(cct).clamped(to: cctrange.minCCT...cctrange.maxCCT)
@@ -1124,14 +1131,13 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
         if newCctValue == 0 {
             // only adjust the brightness and keep the color temp
             if brrValue.value == newBrrValue {
-                return Data()
+                return []
             }
             brrValue.value = newBrrValue
 
             let bArr1: [UInt8] = composeSingleCommand(NeewerLightConstant.BleCommand.setLongCCTLightBrightnessTag, brrValue.value)
 
-            let data = NSData(bytes: bArr1, length: bArr1.count)
-            return data as Data
+            return [Data(bArr1)]
         }
 
         cctValue.value = newCctValue
@@ -1139,10 +1145,8 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
 
         let bArr1 = composeSingleCommand(NeewerLightConstant.BleCommand.setLongCCTLightBrightnessTag, brrValue.value)
         let bArr2 = composeSingleCommand(NeewerLightConstant.BleCommand.setLongCCTLightCCTTag, cctValue.value)
-        let bArr = bArr1 + bArr2
 
-        let data = NSData(bytes: bArr, length: bArr.count)
-        return data as Data
+        return [Data(bArr1), Data(bArr2)]
     }
 
     public func setBRR100LightValues(_ brr: CGFloat) {
@@ -1151,7 +1155,12 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
             if supportRGB {
                 cmd = getCCTLightCommand(brightness: brr, correlatedColorTemperature: CGFloat(cctValue.value))
             } else {
-                cmd = getCCTOnlyLightCommand(brightness: brr, correlatedColorTemperature: CGFloat(cctValue.value))
+                let frames = getCCTOnlyLightCommand(brightness: brr, correlatedColorTemperature: CGFloat(cctValue.value))
+                guard let characteristic = deviceCtlCharacteristic else {
+                    return
+                }
+                write(frames: frames, to: characteristic)
+                return
             }
         } else if lightMode == .HSIMode {
             // For pattern-based lights (NH devices), resend full HSI with updated brightness
@@ -1324,21 +1333,30 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
     }
 
     private func write(data value: Data, to characteristic: CBCharacteristic) {
+        write(frames: [value], to: characteristic)
+    }
+
+    // Write each frame as its own BLE write. Frames are sent together from a single
+    // debounced work item, so a newer command still supersedes a pending one as before.
+    private func write(frames: [Data], to characteristic: CBCharacteristic) {
         guard let peripheral = self.peripheral else {
             return
         }
-        if value.count > 1 {
+        let frames = frames.filter { $0.count > 1 }
+        if !frames.isEmpty {
             if peripheral.state != .connected {
                 Logger.warn("peripheral is not connected, can not send command!")
                 return
             }
             _writeDispatcher?.cancel()
             let currentWorkItem = DispatchWorkItem {
-                Logger.debug("write data: \(value.hexEncodedString())")
-                if characteristic.properties.contains(CBCharacteristicProperties.writeWithoutResponse) {
-                    peripheral.writeValue(value, for: characteristic, type: .withoutResponse)
-                } else if characteristic.properties.contains(CBCharacteristicProperties.write) {
-                    peripheral.writeValue(value, for: characteristic, type: .withResponse)
+                for value in frames {
+                    Logger.debug("write data: \(value.hexEncodedString())")
+                    if characteristic.properties.contains(CBCharacteristicProperties.writeWithoutResponse) {
+                        peripheral.writeValue(value, for: characteristic, type: .withoutResponse)
+                    } else if characteristic.properties.contains(CBCharacteristicProperties.write) {
+                        peripheral.writeValue(value, for: characteristic, type: .withResponse)
+                    }
                 }
             }
             _writeDispatcher = currentWorkItem
