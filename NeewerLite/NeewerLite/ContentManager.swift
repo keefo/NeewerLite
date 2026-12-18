@@ -213,6 +213,8 @@ class ContentManager {
     private init() {
         operationQueue = OperationQueue()
         operationQueue.maxConcurrentOperationCount = 10  // Adjust this as needed
+        // Restore the last check time so the 8h TTL survives app restarts.
+        lastCheckedDate = UserDefaults.standard.object(forKey: "lastCheckedDate") as? Date
         ttlTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             self?.checkTTL()
         }
