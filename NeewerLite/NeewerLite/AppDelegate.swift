@@ -275,14 +275,39 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDele
             }
         case .failure(let error):
             Logger.error("❌ Database Update failed: \(error.localizedDescription)")
-            Task { @MainActor in
-                let alert = NSAlert()
-                alert.messageText = "Database Update Failed".localized
-                alert.informativeText = error.localizedDescription
-                alert.alertStyle = .warning
-                alert.runModal()
-            }
+            // Automatic syncs (launch and the TTL timer) fail silently: nobody
+            // asked for them, and an unattended alert would sit on screen.
+            let interactive = notification.userInfo?["interactive"] as? Bool ?? false
+            guard interactive else { return }
+            // Don't run the modal from a main-queue block (Task @MainActor or
+            // DispatchQueue.main). runModal() nests the run loop, but GCD will
+            // not drain the main queue again until that block returns, so every
+            // CoreBluetooth/BLE callback queues up behind the alert for as long
+            // as it is open. performSelector(onMainThread:) runs from a run loop
+            // source instead, so the main queue keeps draining under the alert.
+            self.performSelector(
+                onMainThread: #selector(presentDatabaseUpdateFailedAlert(_:)),
+                with: error.localizedDescription as NSString,
+                waitUntilDone: false,
+                modes: [RunLoop.Mode.common.rawValue])
         }
+    }
+
+    /// Main thread only. True while the "Database Update Failed" alert is open.
+    private var databaseUpdateFailedAlertVisible = false
+
+    @objc private func presentDatabaseUpdateFailedAlert(_ message: NSString) {
+        guard !databaseUpdateFailedAlertVisible else {
+            Logger.info("Database Update Failed alert already open; dropping duplicate.")
+            return
+        }
+        databaseUpdateFailedAlertVisible = true
+        defer { databaseUpdateFailedAlertVisible = false }
+        let alert = NSAlert()
+        alert.messageText = "Database Update Failed".localized
+        alert.informativeText = message as String
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     func commonJob() {
