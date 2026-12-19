@@ -276,7 +276,9 @@ class ContentManager {
         }
         Task.detached(priority: .background) {
             do {
-                try await self.downloadDatabaseNow()
+                // A forced download is user-initiated (menu or Settings), so a
+                // failure is reported with an alert. Automatic syncs only log.
+                try await self.downloadDatabaseNow(interactive: force)
                 if force && !silent {
                     Task { @MainActor in
                         let alert = NSAlert()
@@ -294,7 +296,9 @@ class ContentManager {
     }
 
     // MARK: - JSON Database Management
-    private func downloadDatabaseNow() async throws {
+    /// - Parameter interactive: true when the user asked for this sync. Observers
+    ///   use it to decide whether a failure deserves an alert.
+    private func downloadDatabaseNow(interactive: Bool = false) async throws {
         lastCheckedDate = Date()
         do {
             Logger.info("Download database...")
@@ -302,12 +306,12 @@ class ContentManager {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await session.data(for: request)
             try await Task.sleep(nanoseconds: 1_000_000_000)
-            Logger.info("Download content: \(String(data: data, encoding: .utf8) ?? "<binary>")")
             if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
                 let error = NSError(domain: "ContentManager", code: httpResponse.statusCode,
                     userInfo: [NSLocalizedDescriptionKey: "HTTP \(httpResponse.statusCode)"])
                 throw error
             }
+            Logger.info("Downloaded database: \(data.count) bytes")
             try data.write(to: localDatabaseURL)
             loadDatabaseFromDisk(reload: true)
             NotificationCenter.default.post(
@@ -319,7 +323,10 @@ class ContentManager {
             NotificationCenter.default.post(
                 name: Self.databaseUpdatedNotification,
                 object: nil,
-                userInfo: ["status": Self.DBUpdateStatus.failure(error)]
+                userInfo: [
+                    "status": Self.DBUpdateStatus.failure(error),
+                    "interactive": interactive,
+                ]
             )
             throw error
         }
