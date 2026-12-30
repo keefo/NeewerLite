@@ -119,7 +119,7 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
     var cctValue: Observable<Int> = Observable(+53) // CCT - Correlated color temperature, range depents on light type 1800K ~ 5300K
     var hueValue: Observable<Int> = Observable(+00) // HUE 0~360
     var satValue: Observable<Int> = Observable(+00) // Saturation range 0~100
-    var gmmValue: Observable<Int> = Observable(-50) // GM, use name gmm for better code alignment, range -50~50
+    var gmmValue: Observable<Int> = Observable(0) // GM, use name gmm for better code alignment, range -50~50
     var lastTab: String = ""
     var temporaryCommandPatterns: [String: String]?
     {
@@ -487,6 +487,7 @@ class NeewerLight: NSObject, ObservableNeewerLightProtocol {
 
         cctValue.value = config["cct"]?.intValue ?? 0
         brrValue.value = config["brr"]?.intValue ?? 0
+        gmmValue.value = (config["gmm"]?.intValue ?? 0).clamped(to: -50...50)
         channel.value = config["chn"]?.uint8Value ?? 1
         hueValue.value = config["hue"]?.intValue ?? 1
         satValue.value = config["sat"]?.intValue ?? 1

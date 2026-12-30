@@ -10,6 +10,13 @@ import XCTest
 
 class NeewerLiteTests: XCTestCase {
 
+    func testGreenMagentaIsRestored() {
+        let base: [String: CodableValue] = [
+            "rawname": .stringValue("NEEWER-GL1C"), "identifier": .stringValue("TEST")]
+        XCTAssertEqual(NeewerLight(base).gmmValue.value, 0)
+        XCTAssertEqual(NeewerLight(base.merging(["gmm": .intValue(12)]) { $1 }).gmmValue.value, 12)
+    }
+
     override func setUpWithError() throws {
         // Put setup code here. This method is called before the invocation of each test method in the class.
     }
