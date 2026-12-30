@@ -1864,6 +1864,26 @@
             }
         },
         {
+            "type": 64,
+            "image": "tl97c.png",
+            "link": "https://neewer.com/products/neewer-tl97c-rgb-magnetic-handheld-light-stick-66604584",
+            "supportRGB": true,
+            "supportCCTGM": true,
+            "supportMusic": true,
+            "support17FX": true,
+            "support9FX": false,
+            "cctRange": {
+                "min": 25,
+                "max": 85
+            },
+            "commandPatterns": {
+                "power": "{cmdtag} {powertag} {size} {state:uint8:enum(1=on,2=off)} {checksum}",
+                "cct": "{cmdtag} {ccttag} {size} {brr:uint8:range(0,100)} {cct:uint8:range(25,85)} {gm:uint8:range(0,100)} 0x00 {checksum}",
+                "hsi": "{cmdtag} {hsitag} {size} {hue:uint16_le:range(0,360)} {sat:uint8:range(0,100)} {brr:uint8:range(0,100)} {checksum}"
+            },
+            "fxPreset": "fx17_sub"
+        },
+        {
             "type": 66,
             "name": "Neewer HS60B",
             "image": "hs60b.png",

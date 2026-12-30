@@ -102,6 +102,11 @@ class NeewerLiteTests: XCTestCase {
         XCTAssertEqual(name.projectName, "RGB168")
         XCTAssertEqual(NeewerLightConstant.getLightType(nickName: name.nickName, rawname: "", projectName: name.projectName), 16, "")
 
+        name = NeewerLightConstant.getLightNames(rawName: "NEEWER-TL97C", identifier: "DEE0BA8C-D9B4-B7DB-0FD2-2531C7E4B053")
+        XCTAssertEqual(name.nickName, "TL97C-E4B053")
+        XCTAssertEqual(name.projectName, "TL97C")
+        XCTAssertEqual(NeewerLightConstant.getLightType(nickName: name.nickName, rawname: "", projectName: name.projectName), 64, "")
+
         name = NeewerLightConstant.getLightNames(rawName: "NW-20200015&00000000", identifier: "DEE0BA8C-D9B4-B7DB-0FD2-2531C7E4B053")
         XCTAssertEqual(name.nickName, "RGB1-E4B053")
         XCTAssertEqual(name.projectName, "RGB1")
