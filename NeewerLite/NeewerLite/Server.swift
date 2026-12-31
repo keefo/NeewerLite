@@ -437,13 +437,19 @@ final class NeewerLiteServer {
                 Logger.info(LogTag.server, "[MCPDBG][SESSION] resolved existing context by session id=\(sessionID)")
                 context = existing
             } else if self.isInitializeRequest(body) {
-                Logger.info(LogTag.server, "[MCPDBG][SESSION] initialize request; resolving context by client key")
+                // Every initialize gets its own context. Several clients can share
+                // one client key (each mcp-remote process sends the same undici
+                // User-Agent from loopback), and reusing a context that is already
+                // initialized makes the transport reject the newcomer, then lets
+                // one client's DELETE end the session for the others.
+                let contextKey = "\(clientKey)#\(UUID().uuidString)"
+                Logger.info(LogTag.server, "[MCPDBG][SESSION] initialize request; creating context key=\(contextKey)")
                 do {
-                    context = try await self.sessionManager.getOrCreateContext(for: clientKey) { [weak self] in
+                    context = try await self.sessionManager.getOrCreateContext(for: contextKey) { [weak self] in
                         guard let self else {
                             throw MCPError.internalError("Server no longer available")
                         }
-                        return try await self.createSessionContext(clientKey: clientKey)
+                        return try await self.createSessionContext(clientKey: contextKey)
                     }
                 } catch {
                     Logger.error(LogTag.server, "Failed to create MCP session context: \(error)")
