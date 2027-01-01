@@ -434,6 +434,41 @@ final class MCPServerIntegrationTests: XCTestCase {
         XCTAssertTrue(body.contains(": awaiting session initialization"))
     }
 
+    func testMCP_clientsSharingUserAgentGetSeparateSessions() async throws {
+        // Every mcp-remote process sends the same User-Agent from loopback.
+        let ua = "undici"
+        let initBody = mcpJSON(id: 1, method: "initialize", params: [
+            "protocolVersion": "2025-03-26",
+            "capabilities": [:],
+            "clientInfo": ["name": "test", "version": "1.0"]
+        ] as [String: Any])
+
+        let (_, firstHTTP) = try await mcpPostJSON(initBody, userAgent: ua)
+        XCTAssertEqual(firstHTTP.statusCode, 200)
+        let firstSession = try XCTUnwrap(firstHTTP.value(forHTTPHeaderField: "Mcp-Session-Id"))
+
+        let (_, secondHTTP) = try await mcpPostJSON(initBody, userAgent: ua)
+        XCTAssertEqual(secondHTTP.statusCode, 200, "a second client must not hit the first client's session")
+        let secondSession = try XCTUnwrap(secondHTTP.value(forHTTPHeaderField: "Mcp-Session-Id"))
+        XCTAssertNotEqual(firstSession, secondSession)
+
+        // Ending the first session must leave the second usable.
+        var delete = URLRequest(url: URL(string: baseURL + "/mcp")!)
+        delete.httpMethod = "DELETE"
+        delete.setValue(firstSession, forHTTPHeaderField: "Mcp-Session-Id")
+        delete.setValue(ua, forHTTPHeaderField: "User-Agent")
+        let (_, deleteResp) = try await URLSession.shared.data(for: delete)
+        XCTAssertEqual((deleteResp as? HTTPURLResponse)?.statusCode, 200)
+
+        let notifBody = mcpJSON(id: nil, method: "notifications/initialized", params: [:] as [String: Any])
+        _ = try await httpPostMCP(notifBody, sessionId: secondSession, userAgent: ua)
+        let toolsBody = mcpJSON(id: 2, method: "tools/list", params: [:] as [String: Any])
+        let (json, toolsHTTP) = try await mcpPostJSON(toolsBody, sessionId: secondSession, userAgent: ua)
+        XCTAssertEqual(toolsHTTP.statusCode, 200)
+        let tools = (json?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        XCTAssertEqual(tools?.count, 11)
+    }
+
     func testMCP_toolCallListLights() async throws {
         // Initialize
         let initBody = mcpJSON(id: 1, method: "initialize", params: [
